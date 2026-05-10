@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+
+# Credenciales (NUNCA subir)
+.env
+token.txt
+secrets.txt
+
+# Archivos temporales
+*.log
+*.tmp

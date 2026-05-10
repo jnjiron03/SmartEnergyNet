@@ -1,0 +1,187 @@
+# 🔀 Configuración Switch Cisco IOU – SmartEnergyNet
+
+Documento de referencia con la configuración completa aplicada al switch Cisco IOU (Capa 2)
+en el laboratorio GNS3 del proyecto SmartEnergyNet.
+
+---
+
+## 📋 Índice
+
+1. [Topología de puertos](#1-topología-de-puertos)
+2. [Comandos de configuración completos](#2-comandos-de-configuración-completos)
+3. [Verificación de la configuración](#3-verificación-de-la-configuración)
+4. [Salida esperada de los comandos de verificación](#4-salida-esperada-de-los-comandos-de-verificación)
+5. [Errores y soluciones](#5-errores-y-soluciones)
+
+---
+
+## 1. Topología de puertos
+
+```
+                        ┌──────────────────────┐
+                        │   Switch Cisco IOU   │
+                        │       (Capa 2)       │
+                        └──┬───┬───┬───────────┘
+                           │   │   │   │
+                         e0/0 e0/1 e0/2 e0/3
+                           │   │   │   │
+                    Trunk  │   │   │   │  Access
+                  802.1Q   │   │   │   │
+                           │   │   │   │
+                        pfSense ADMIN SERVERS  IOT
+                        (LAN) (VLAN30)(VLAN20)(VLAN10)
+```
+
+| Puerto | Modo | VLAN | Conectado a |
+|--------|------|------|-------------|
+| Ethernet0/0 | Trunk 802.1Q | 10, 20, 30 (native: 20) | pfSense – interfaz LAN/Trunk (em1) |
+| Ethernet0/1 | Access | 30 | Equipo Administración (VLAN 30) |
+| Ethernet0/2 | Access | 20 | Ubuntu Server 192.168.20.54 (VLAN 20) |
+| Ethernet0/3 | Access | 10 | Dispositivo IoT simulado (VLAN 10) |
+
+---
+
+## 2. Comandos de configuración completos
+
+```
+! ============================================================
+!  SmartEnergyNet – Switch Cisco IOU L2
+!  Proyecto Final ASIR · Jorge Noguera Jirón
+! ============================================================
+
+enable
+configure terminal
+
+! ------------------------------------------------------------
+! PASO 1: Crear las VLANs en la base de datos del switch
+! (OBLIGATORIO antes de asignar puertos)
+! ------------------------------------------------------------
+
+vlan 10
+ name IOT
+!
+vlan 20
+ name SERVERS
+!
+vlan 30
+ name ADMIN
+!
+
+! ------------------------------------------------------------
+! PASO 2: Configurar el puerto trunk hacia pfSense (e0/0)
+! Native VLAN 20 → el tráfico de VLAN 20 circula sin etiqueta
+! ------------------------------------------------------------
+
+interface Ethernet0/0
+ description TRUNK-hacia-pfSense
+ switchport trunk encapsulation dot1q
+ switchport trunk native vlan 20
+ switchport trunk allowed vlan 10,20,30
+ switchport mode trunk
+ no shutdown
+!
+
+! ------------------------------------------------------------
+! PASO 3: Configurar puertos de acceso por VLAN
+! ------------------------------------------------------------
+
+interface Ethernet0/1
+ description ACCESS-VLAN30-ADMIN
+ switchport mode access
+ switchport access vlan 30
+ no shutdown
+!
+
+interface Ethernet0/2
+ description ACCESS-VLAN20-SERVERS
+ switchport mode access
+ switchport access vlan 20
+ no shutdown
+!
+
+interface Ethernet0/3
+ description ACCESS-VLAN10-IOT
+ switchport mode access
+ switchport access vlan 10
+ no shutdown
+!
+
+! ------------------------------------------------------------
+! PASO 4: Guardar configuración
+! ------------------------------------------------------------
+
+end
+write memory
+```
+
+---
+
+## 3. Verificación de la configuración
+
+Ejecutar estos comandos tras aplicar la configuración para confirmar que todo es correcto:
+
+```
+! Ver las VLANs creadas y los puertos asignados a cada una
+show vlan brief
+
+! Ver los puertos en modo trunk y las VLANs permitidas
+show interfaces trunk
+
+! Ver el resumen de una interfaz específica
+show interfaces Ethernet0/0 switchport
+
+! Ver la configuración en ejecución
+show running-config
+```
+
+---
+
+## 4. Salida esperada de los comandos de verificación
+
+### `show vlan brief`
+
+```
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------
+1    default                          active    Et1/0, Et1/1, Et1/2, Et1/3
+                                                Et2/0, Et2/1, Et2/2, Et2/3
+                                                Et3/0, Et3/1, Et3/2, Et3/3
+10   IOT                              active    Et0/3
+20   SERVERS                          active    Et0/2
+30   ADMIN                            active    Et0/1
+1002 fddi-default                     act/unsup
+1003 token-ring-default               act/unsup
+1004 fddinet-default                  act/unsup
+1005 trnet-default                    act/unsup
+```
+
+> ✅ Correcto si: VLANs 10, 20 y 30 aparecen en estado `active` con sus puertos asignados.
+
+### `show interfaces trunk`
+
+```
+Port        Mode         Encapsulation  Status        Native vlan
+Et0/0       on           802.1q         trunking      20
+
+Port        Vlans allowed on trunk
+Et0/0       10,20,30
+
+Port        Vlans allowed and active in management domain
+Et0/0       10,20,30
+
+Port        Vlans in spanning tree forwarding state and not pruned
+Et0/0       10,20,30
+```
+
+> ✅ Correcto si: `Et0/0` aparece en modo `trunking` con las VLANs 10, 20 y 30 permitidas y la native VLAN 20.
+
+---
+
+## 5. Errores y soluciones
+
+| # | Error | Causa | Solución |
+|---|-------|-------|----------|
+| 1 | El switch rechaza la asignación de VLAN a un puerto | Las VLANs no estaban creadas previamente en la base de datos del switch | Ejecutar primero `vlan 10`, `vlan 20`, `vlan 30` en modo `configure terminal` antes de configurar los puertos |
+| 2 | El puerto trunk no deja pasar tráfico de alguna VLAN | La VLAN no está en la lista `allowed` del trunk | Verificar con `show interfaces trunk` y añadir con `switchport trunk allowed vlan add <id>` |
+| 3 | Tráfico entre VLANs no enrutado | pfSense no tiene la subinterfaz VLAN correspondiente activa | Revisar `Interfaces > Assignments` en pfSense y verificar que la interfaz está habilitada con IP |
+| 4 | Native VLAN mismatch entre switch y pfSense | La native VLAN del trunk no coincide en ambos extremos | Asegurarse de que el trunk del switch tiene `native vlan 20` y que pfSense usa `em1` (sin tag) para VLAN 20 |

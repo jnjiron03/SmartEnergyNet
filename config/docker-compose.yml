@@ -1,0 +1,92 @@
+# =============================================================
+#  SmartEnergyNet – Docker Compose
+#  Proyecto Final ASIR · Jorge Noguera Jirón
+# =============================================================
+#
+#  Despliega dos servicios en Ubuntu Server (192.168.20.54):
+#
+#    · influxdb  → Base de datos de series temporales
+#                  Acceso web: http://192.168.20.54:8086
+#
+#    · grafana   → Dashboard de visualización en tiempo real
+#                  Acceso web: http://192.168.20.54:3000
+#
+#  Uso:
+#    docker compose up -d      # Levantar en segundo plano
+#    docker compose down       # Parar y eliminar contenedores
+#    docker compose logs -f    # Ver logs en tiempo real
+#    docker ps                 # Verificar estado de contenedores
+#
+#  Notas de seguridad:
+#    - Cambiar las contraseñas por defecto antes de usar en producción.
+#    - En producción, mover credenciales a un archivo .env y
+#      referenciarlas aquí con ${VARIABLE}.
+# =============================================================
+
+services:
+
+  # -----------------------------------------------------------
+  #  INFLUXDB 2.7
+  #  Base de datos de series temporales donde el script
+  #  sensor.py escribe las métricas de temperatura,
+  #  humedad y voltaje.
+  #
+  #  El bloque "environment" con DOCKER_INFLUXDB_INIT_* configura
+  #  automáticamente la organización, el bucket y el usuario
+  #  administrador en el PRIMER arranque (modo setup).
+  #  En arranques posteriores, estas variables se ignoran.
+  # -----------------------------------------------------------
+  influxdb:
+    image: influxdb:2.7
+    container_name: influxdb
+    ports:
+      - "8086:8086"     # Puerto de la API HTTP de InfluxDB
+    volumes:
+      # Volúmenes nombrados: Docker gestiona los permisos internamente.
+      # Soluciona el error de permisos que ocurre con bind mounts
+      # cuando el usuario del host no coincide con el UID del contenedor.
+      - influxdb_data:/var/lib/influxdb2     # Datos de la base de datos
+      - influxdb_config:/etc/influxdb2       # Configuración persistente
+    environment:
+      # Inicialización automática en el primer arranque
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=admin1234       # ⚠️ Cambiar en producción
+      - DOCKER_INFLUXDB_INIT_ORG=SmartEnergyNet
+      - DOCKER_INFLUXDB_INIT_BUCKET=mediciones
+    restart: unless-stopped   # Se reinicia automáticamente salvo que se pare manualmente
+
+  # -----------------------------------------------------------
+  #  GRAFANA
+  #  Plataforma de visualización. Lee datos de InfluxDB
+  #  mediante consultas Flux y los muestra en el dashboard
+  #  con tres paneles: temperatura, humedad y voltaje.
+  #
+  #  depends_on garantiza que InfluxDB arranque antes que Grafana,
+  #  evitando errores de conexión al configurar el data source.
+  # -----------------------------------------------------------
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    depends_on:
+      - influxdb        # Grafana espera a que InfluxDB esté listo
+    ports:
+      - "3000:3000"     # Puerto web de Grafana
+    volumes:
+      # Volumen nombrado para evitar el error de permisos con UID 472
+      # (usuario interno de Grafana). No usar bind mounts.
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin    # ⚠️ Cambiar en producción
+    restart: unless-stopped
+
+# =============================================================
+#  VOLÚMENES NOMBRADOS
+#  Docker gestiona su ubicación en /var/lib/docker/volumes/
+#  Ventaja frente a bind mounts: sin problemas de permisos.
+# =============================================================
+volumes:
+  influxdb_data:
+  influxdb_config:
+  grafana_data:
